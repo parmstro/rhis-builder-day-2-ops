@@ -1,0 +1,12 @@
+{
+  "event_type": "actions.katello.repository.sync_succeeded",
+  "object": "RHEL 9 for x86_64 - BaseOS RPMs 9",
+  "created_at": "2026-12-12 06:00:00 UTC",
+  "updated_at": "2026-12-12 06:15:00 UTC",
+  "organization": "Default Organization",
+  "content": {
+    "repository_name": "Red Hat Enterprise Linux 9 for x86_64 - BaseOS RPMs 9",
+    "product_name": "Red Hat Enterprise Linux for x86_64",
+    "content_view": null
+  }
+}

@@ -1,0 +1,14 @@
+---
+satellite_validate_certs: true
+
+# Errata type filter: security, bugfix, enhancement, or all
+errata_type: "security"
+
+# Minimum severity to consider: Critical, Important, Moderate, Low, or all
+errata_severity: "all"
+
+# Number of errata above which the threshold is considered exceeded
+errata_threshold: 5
+
+# Whether to trigger the workflow when threshold is exceeded
+errata_trigger_workflow: true

@@ -1,0 +1,24 @@
+---
+# EDA Rulebook: Listen for Satellite repo sync webhooks and trigger
+# errata threshold evaluation via an AAP workflow.
+#
+# Satellite fires a webhook on repository sync completion.
+# This rulebook receives the event and launches the specified
+# AAP workflow template which runs the errata_threshold_check role.
+
+- name: "Errata threshold evaluation on repo sync"
+  hosts: all
+  sources:
+    - ansible.eda.webhook:
+        host: 0.0.0.0
+        port: "{{ eda_webhook_port | default(5000) }}"
+
+  rules:
+    - name: "Repo sync completed - evaluate errata thresholds"
+      condition: event.payload.event_type is defined and event.payload.event_type == "actions.katello.repository.sync_succeeded"
+      action:
+        run_workflow_template:
+          name: "{{ eda_target_workflow | default('ErrataThresholdEvaluation') }}"
+          organization: "{{ eda_target_organization | default('Default') }}"
+          extra_vars:
+            satellite_sync_event: "{{ event.payload }}"

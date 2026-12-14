@@ -1,0 +1,29 @@
+---
+# Test data for errata_threshold_check role
+# Usage: ansible-playbook run_role.yml -e role_name=errata_threshold_check \
+#        -e vars_path=testdata/test_errata_threshold_check.yml \
+#        -e vault_path=<path_to_vault>
+#
+# This test evaluates unpublished errata for a content view against a threshold.
+# It queries Satellite to compare Library errata vs the latest published CV version.
+#
+# Test scenarios:
+#   1. Low threshold (1) - should trigger (most CVs will have unpublished errata)
+#   2. High threshold (9999) - should not trigger
+#   3. Filtered by type/severity - validates filtering logic
+#
+# Verify: check debug output for errata counts and threshold evaluation result.
+#         If errata_trigger_workflow is false, no workflow is launched.
+
+satellite_validate_certs: true
+
+# Content view to evaluate
+content_view_name: "RHEL9_Base"
+
+# Errata filter settings
+errata_type: "security"
+errata_severity: "Critical"
+errata_threshold: 1
+
+# Disable workflow launch for testing - just evaluate
+errata_trigger_workflow: false

@@ -1,0 +1,159 @@
+---
+# Evaluate unpublished errata for a content view against a threshold.
+# If the threshold is exceeded, launch a specified AAP workflow.
+#
+# Required variables:
+#   satellite_url, satellite_organization, satellite_username/password or satellite_use_gssapi
+#   content_view_name - the content view to evaluate
+#   errata_type - security, bugfix, enhancement, or all
+#   errata_severity - Critical, Important, Moderate, Low, or all
+#   errata_threshold - integer count that triggers the workflow
+#   aap_workflow_name - the AAP workflow template to launch
+#   aap_gateway_host, aap_platform_username, aap_platform_password
+
+- name: "Get content view info for {{ content_view_name }}"
+  redhat.satellite.content_view_info:
+    username: "{{ satellite_username | default(omit) }}"
+    password: "{{ satellite_password | default(omit) }}"
+    use_gssapi: "{{ satellite_use_gssapi | default(omit) }}"
+    server_url: "{{ satellite_url }}"
+    organization: "{{ satellite_organization }}"
+    validate_certs: "{{ satellite_validate_certs }}"
+    name: "{{ content_view_name }}"
+  register: cv_info
+  changed_when: false
+
+- name: "Get the latest published version ID for {{ content_view_name }}"
+  ansible.builtin.set_fact:
+    cv_id: "{{ cv_info.content_view.id }}"
+    cv_latest_version_id: "{{ (cv_info.content_view.versions | sort(attribute='id') | last).id }}"
+
+- name: "Query Library errata count from Satellite API"
+  ansible.builtin.uri:
+    url: "{{ satellite_url }}/katello/api/v2/errata"
+    method: GET
+    url_username: "{{ satellite_username | default(omit) }}"
+    url_password: "{{ satellite_password | default(omit) }}"
+    use_gssapi: "{{ satellite_use_gssapi | default(omit) }}"
+    force_basic_auth: true
+    validate_certs: "{{ satellite_validate_certs }}"
+    headers:
+      Accept: "application/json"
+    body_format: json
+    return_content: true
+    body:
+      organization_id: "{{ cv_info.content_view.organization.id }}"
+      content_view_id: "{{ cv_id }}"
+      errata_restrict_applicable: false
+      errata_restrict_installable: false
+      per_page: 1
+  register: library_errata_result
+
+- name: "Query latest published version errata count"
+  ansible.builtin.uri:
+    url: "{{ satellite_url }}/katello/api/v2/errata"
+    method: GET
+    url_username: "{{ satellite_username | default(omit) }}"
+    url_password: "{{ satellite_password | default(omit) }}"
+    use_gssapi: "{{ satellite_use_gssapi | default(omit) }}"
+    force_basic_auth: true
+    validate_certs: "{{ satellite_validate_certs }}"
+    headers:
+      Accept: "application/json"
+    body_format: json
+    return_content: true
+    body:
+      content_view_version_id: "{{ cv_latest_version_id }}"
+      per_page: 1
+  register: published_errata_result
+
+- name: "Calculate unpublished errata count"
+  ansible.builtin.set_fact:
+    library_errata_total: "{{ library_errata_result.json.total }}"
+    published_errata_total: "{{ published_errata_result.json.total }}"
+    unpublished_errata_count: "{{ (library_errata_result.json.total | int) - (published_errata_result.json.total | int) }}"
+
+- name: "Unpublished errata summary for {{ content_view_name }}"
+  ansible.builtin.debug:
+    msg: >-
+      Library: {{ library_errata_total }} errata,
+      Published: {{ published_errata_total }} errata,
+      Unpublished: {{ unpublished_errata_count }} errata
+
+- name: "Query unpublished errata by type and severity"
+  when: errata_type != "all" or errata_severity != "all"
+  block:
+    - name: "Build errata query parameters"
+      ansible.builtin.set_fact:
+        errata_query_type: "{{ (errata_type != 'all') | ternary('&type=' ~ errata_type, '') }}"
+        errata_query_severity: "{{ (errata_severity != 'all') | ternary('&severity=' ~ errata_severity, '') }}"
+
+    - name: "Query Library errata with type/severity filter"
+      ansible.builtin.uri:
+        url: "{{ satellite_url }}/katello/api/v2/errata?organization_id={{ cv_info.content_view.organization.id }}&content_view_id={{ cv_id }}&per_page=1{{ errata_query_type }}{{ errata_query_severity }}"
+        method: GET
+        url_username: "{{ satellite_username | default(omit) }}"
+        url_password: "{{ satellite_password | default(omit) }}"
+        use_gssapi: "{{ satellite_use_gssapi | default(omit) }}"
+        force_basic_auth: true
+        validate_certs: "{{ satellite_validate_certs }}"
+        headers:
+          Accept: "application/json"
+        return_content: true
+      register: library_filtered_result
+
+    - name: "Query published version errata with type/severity filter"
+      ansible.builtin.uri:
+        url: "{{ satellite_url }}/katello/api/v2/errata?content_view_version_id={{ cv_latest_version_id }}&per_page=1{{ errata_query_type }}{{ errata_query_severity }}"
+        method: GET
+        url_username: "{{ satellite_username | default(omit) }}"
+        url_password: "{{ satellite_password | default(omit) }}"
+        use_gssapi: "{{ satellite_use_gssapi | default(omit) }}"
+        force_basic_auth: true
+        validate_certs: "{{ satellite_validate_certs }}"
+        headers:
+          Accept: "application/json"
+        return_content: true
+      register: published_filtered_result
+
+    - name: "Calculate filtered unpublished errata count"
+      ansible.builtin.set_fact:
+        unpublished_errata_count: "{{ (library_filtered_result.json.total | int) - (published_filtered_result.json.total | int) }}"
+
+    - name: "Filtered unpublished errata summary for {{ content_view_name }}"
+      ansible.builtin.debug:
+        msg: >-
+          {{ unpublished_errata_count }} unpublished {{ errata_type }} errata
+          (severity: {{ errata_severity }}) for {{ content_view_name }}
+
+- name: "Evaluate threshold"
+  ansible.builtin.set_fact:
+    errata_threshold_exceeded: "{{ (unpublished_errata_count | int) >= (errata_threshold | int) }}"
+
+- name: "Threshold evaluation result for {{ content_view_name }}"
+  ansible.builtin.debug:
+    msg: >-
+      Threshold {{ errata_threshold_exceeded | ternary('EXCEEDED','not exceeded') }}:
+      {{ unpublished_errata_count }} unpublished errata vs threshold of {{ errata_threshold }}
+
+- name: "Launch AAP workflow {{ aap_workflow_name }}"
+  when:
+    - errata_threshold_exceeded
+    - errata_trigger_workflow
+    - aap_workflow_name is defined
+  ansible.controller.workflow_launch:
+    controller_host: "{{ aap_gateway_host }}"
+    controller_username: "{{ aap_platform_username }}"
+    controller_password: "{{ aap_platform_password }}"
+    workflow_template: "{{ aap_workflow_name }}"
+    extra_vars: "{{ aap_workflow_extra_vars | default(omit) }}"
+    validate_certs: "{{ aap_validate_certs | default(true) }}"
+  register: workflow_launch_result
+
+- name: "Workflow launch result"
+  when:
+    - errata_threshold_exceeded
+    - errata_trigger_workflow
+    - aap_workflow_name is defined
+  ansible.builtin.debug:
+    var: workflow_launch_result

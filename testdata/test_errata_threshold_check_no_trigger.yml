@@ -1,0 +1,15 @@
+---
+# Test data for errata_threshold_check role - high threshold, should not trigger
+# Usage: ansible-playbook run_role.yml -e role_name=errata_threshold_check \
+#        -e vars_path=testdata/test_errata_threshold_check_no_trigger.yml \
+#        -e vault_path=<path_to_vault>
+#
+# Verify: errata_threshold_exceeded should be false
+
+satellite_validate_certs: true
+
+content_view_name: "RHEL9_Base"
+errata_type: "all"
+errata_severity: "all"
+errata_threshold: 9999
+errata_trigger_workflow: false

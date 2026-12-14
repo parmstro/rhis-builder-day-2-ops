@@ -1,0 +1,39 @@
+---
+# Evaluate errata thresholds for a list of content views.
+# Triggered by EDA on repo sync or run manually.
+#
+# Required variables:
+#   errata_check_content_views - list of content view configurations
+#   Each entry requires: name, errata_type, errata_severity, errata_threshold, aap_workflow_name
+
+- name: "Evaluate errata thresholds"
+  hosts: all
+  become: true
+  gather_facts: true
+
+  tasks:
+
+    - name: "Load the vault variables"
+      when: vault_path is defined
+      ansible.builtin.include_vars:
+        file: "{{ vault_path }}"
+
+    - name: "Load the other variables"
+      when: vars_path is defined
+      ansible.builtin.include_vars:
+        file: "{{ vars_path }}"
+
+    - name: "Evaluate errata threshold for {{ cv_check.name }}"
+      ansible.builtin.include_role:
+        name: "errata_threshold_check"
+      vars:
+        content_view_name: "{{ cv_check.name }}"
+        errata_type: "{{ cv_check.errata_type | default('security') }}"
+        errata_severity: "{{ cv_check.errata_severity | default('all') }}"
+        errata_threshold: "{{ cv_check.errata_threshold | default(5) }}"
+        aap_workflow_name: "{{ cv_check.aap_workflow_name }}"
+        aap_workflow_extra_vars: "{{ cv_check.aap_workflow_extra_vars | default(omit) }}"
+        errata_trigger_workflow: "{{ cv_check.errata_trigger_workflow | default(true) }}"
+      loop: "{{ errata_check_content_views }}"
+      loop_control:
+        loop_var: cv_check
